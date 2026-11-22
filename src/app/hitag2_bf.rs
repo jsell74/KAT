@@ -65,7 +65,7 @@ pub(super) struct Hitag2BfJob {
 }
 
 /// A capture's frame in the attack's terms, or why the attack cannot take it.
-fn frame_of(c: &Capture) -> Result<Hitag2Frame, String> {
+pub(super) fn frame_of(c: &Capture) -> Result<Hitag2Frame, String> {
     hell::frame_of(c.protocol_name(), &c.decoded_signal())
 }
 
@@ -85,7 +85,8 @@ fn offered(c: &Capture) -> bool {
 /// The second press to pair with capture `first` (frame `f1`): another capture of the same remote
 /// (same UID and protocol family) with another hop; one with another button first (with Fiat V2
 /// that proves the key for both buttons), then the newest.
-fn partner_of(captures: &[Capture], first_id: u32, f1: &Hitag2Frame) -> Option<(u32, Hitag2Frame)> {
+pub(super) fn partner_of(captures: &[Capture], first: &Capture, f1: &Hitag2Frame) -> Option<(u32, Hitag2Frame)> {
+    let first_id = first.id;
     captures
         .iter()
         .filter(|c| c.id != first_id && is_hitag2_remote(c))
@@ -225,7 +226,7 @@ impl App {
             ));
             return;
         }
-        let Some((partner, f2)) = partner_of(&self.captures, id, &f1) else {
+        let Some((partner, f2)) = partner_of(&self.captures, capture, &f1) else {
             self.last_error = Some(format!(
                 "Recover key (HiTag2) needs a second press of remote {:08X}: capture it once more (any button) and try again",
                 f1.uid
@@ -476,11 +477,11 @@ mod tests {
         assert_eq!(shown(&captures[0]), None, "no key yet: no row in the detail panel");
         let f1 = frame_of(&captures[0]).unwrap();
         assert_eq!((f1.uid, f1.cnt, f1.btn), (UID, 0x101, 0x4));
-        let (partner, f2) = partner_of(&captures, captures[0].id, &f1).unwrap();
+        let (partner, f2) = partner_of(&captures, &captures[0], &f1).unwrap();
         assert_eq!((partner, f2.btn), (3, 0x8), "another button first");
-        assert_eq!(partner_of(&captures[..2], captures[0].id, &f1).map(|(id, _)| id), Some(2));
+        assert_eq!(partner_of(&captures[..2], &captures[0], &f1).map(|(id, _)| id), Some(2));
         let lone = &captures[3];
-        assert_eq!(partner_of(&captures, lone.id, &frame_of(lone).unwrap()), None, "no second press");
+        assert_eq!(partner_of(&captures, lone, &frame_of(lone).unwrap()), None, "no second press");
 
         crate::protocols::hitag2_keys::tests::remember_for_test(UID, saved_bytes(Hitag2Remote::FiatV1, KEY));
         assert!(!offered(&captures[0]));
