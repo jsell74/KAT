@@ -51,6 +51,9 @@ pub struct Config {
     pub autobf: bool,
     /// Ask GitHub at start whether a newer KAT is out (`update_check`); `:update` asks anyway.
     pub update_check: bool,
+    /// KeeLoq / HiTag2 key recovery on the GPU when a card is usable (`true`, default), or always
+    /// on the CPU (`false`). Config key `key_search_device = gpu|cpu`.
+    pub key_search_gpu: bool,
 
     // [radio]
     /// Default frequency in Hz
@@ -108,6 +111,7 @@ impl Config {
             ignore_duplicates: true,
             autobf: true,
             update_check: true,
+            key_search_gpu: true,
             default_frequency: 433_920_000,
             hop_frequencies: crate::radio::hopper::DEFAULT_HOP_FREQUENCIES.to_vec(),
             hop_dwell_ms: crate::radio::hopper::DEFAULT_DWELL_MS,
@@ -171,6 +175,18 @@ impl Config {
         let ignore_duplicates = r.bool("general", "ignore_duplicates", defaults.ignore_duplicates);
         let autobf = r.bool("general", "autobf", defaults.autobf);
         let update_check = r.bool("general", "update_check", defaults.update_check);
+        let key_search_gpu = match r.text("general", "key_search_device").as_deref() {
+            None => defaults.key_search_gpu,
+            Some(v) if matches!(v.to_ascii_lowercase().as_str(), "gpu" | "auto" | "on" | "true" | "yes" | "1") => true,
+            Some(v) if matches!(v.to_ascii_lowercase().as_str(), "cpu" | "off" | "false" | "no" | "0") => false,
+            Some(v) => {
+                r.warn(format!(
+                    "key_search_device = {v} is not gpu or cpu; using {}",
+                    if defaults.key_search_gpu { "gpu" } else { "cpu" }
+                ));
+                defaults.key_search_gpu
+            }
+        };
 
         let default_frequency = r.frequency("radio", "default_frequency", defaults.default_frequency);
         let hop_frequencies = r.hop_list("radio", "hop_frequencies", defaults.hop_frequencies);
@@ -220,6 +236,7 @@ impl Config {
             ignore_duplicates,
             autobf,
             update_check,
+            key_search_gpu,
             default_frequency,
             hop_frequencies,
             hop_dwell_ms,
@@ -290,6 +307,10 @@ autobf = {autobf}
 ; says so in the status bar; :update installs it. Nothing about you or your captures is sent.
 ; false: KAT does not ask (:update still does when you type it).
 update_check = {update_check}
+
+; KeeLoq / HiTag2 key recovery: gpu (default — use the graphics card when usable) or cpu
+; (always the processor). :keydevice gpu|cpu changes it at runtime. PSA TEA stays on the CPU.
+key_search_device = {key_search_device}
 
 [radio]
 ; Default receive frequency, in Hz or MHz ({freq_mhz:.2} MHz), 300-928 MHz.
@@ -367,6 +388,7 @@ session_autosave = {session_autosave}
             ignore_duplicates = self.ignore_duplicates,
             autobf = self.autobf,
             update_check = self.update_check,
+            key_search_device = if self.key_search_gpu { "gpu" } else { "cpu" },
             freq_mhz = freq_mhz,
             frequency = self.default_frequency,
             hop_list = self
@@ -547,6 +569,7 @@ const KNOWN_KEYS: &[(&str, &[&str])] = &[
             "ignore_duplicates",
             "autobf",
             "update_check",
+            "key_search_device",
             "session_autosave",
         ],
     ),
@@ -1120,6 +1143,20 @@ mod config_warning_tests {
         assert!(cfg.autobf && warnings.is_empty(), "{warnings:?}");
         let (cfg, warnings) = parse("[general]\nautobf = false\n");
         assert!(!cfg.autobf && warnings.is_empty(), "{warnings:?}");
+    }
+
+    /// `key_search_device` selects GPU (default) or CPU for KeeLoq / HiTag2 recovery.
+    #[test]
+    fn key_search_device_gpu_or_cpu() {
+        let (cfg, warnings) = parse("[general]\nmax_captures = 100\n");
+        assert!(cfg.key_search_gpu && warnings.is_empty(), "{warnings:?}");
+        let (cfg, warnings) = parse("[general]\nkey_search_device = cpu\n");
+        assert!(!cfg.key_search_gpu && warnings.is_empty(), "{warnings:?}");
+        let (cfg, warnings) = parse("[general]\nkey_search_device = GPU\n");
+        assert!(cfg.key_search_gpu && warnings.is_empty(), "{warnings:?}");
+        let (cfg, warnings) = parse("[general]\nkey_search_device = neon\n");
+        assert!(cfg.key_search_gpu, "bad value keeps default");
+        assert!(warnings.iter().any(|w| w.contains("key_search_device")), "{warnings:?}");
     }
 
     /// Switches take true/false, yes/no, on/off and 1/0 in any case; anything else keeps the
