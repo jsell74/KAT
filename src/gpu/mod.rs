@@ -50,6 +50,10 @@ static CONTEXT: OnceLock<Option<Context>> = OnceLock::new();
 /// next search too, and [CONTEXT] may still be initialising on the abandoned thread.
 static GAVE_UP: AtomicBool = AtomicBool::new(false);
 
+/// Config / `:keydevice`: when false, KeeLoq and HiTag2 searches stay on the CPU even if a card
+/// is present (`key_search_device = cpu` in config.ini). Default true = use the GPU when usable.
+static PREFER_GPU: AtomicBool = AtomicBool::new(true);
+
 /// Name of the thread a GPU search runs on ([`watch::watch`], for `gpu::hitag2` and `gpu::keeloq`):
 /// the panic hook leaves the terminal alone for it, since wgpu turns a lost device into a panic
 /// there and the search goes on on the CPU.
@@ -72,11 +76,22 @@ pub fn on_gpu_thread() -> bool {
     ON_GPU_THREAD.try_with(|on| on.get()).unwrap_or(false)
 }
 
-/// The shared GPU context, initialised once. `None` when no adapter could be opened (no GPU, no
-/// driver, a headless CI machine), after a device error or after a search gave up on the GPU
-/// ([give_up]): callers then use the CPU path.
+/// Prefer the GPU for key recovery (`true`) or force the CPU path (`false`). Safe to call at any
+/// time: an already-opened device is kept but ignored while preference is off.
+pub fn set_prefer_gpu(prefer: bool) {
+    PREFER_GPU.store(prefer, Ordering::Relaxed);
+}
+
+/// Whether key recovery is allowed to use the GPU (config / `:keydevice`).
+pub fn prefer_gpu() -> bool {
+    PREFER_GPU.load(Ordering::Relaxed)
+}
+
+/// The shared GPU context, initialised once. `None` when the user prefers CPU, no adapter could
+/// be opened (no GPU, no driver, a headless CI machine), after a device error or after a search
+/// gave up on the GPU ([give_up]): callers then use the CPU path.
 pub fn context() -> Option<&'static Context> {
-    if GAVE_UP.load(Ordering::SeqCst) {
+    if GAVE_UP.load(Ordering::SeqCst) || !prefer_gpu() {
         return None;
     }
     CONTEXT.get_or_init(|| pollster::block_on(init())).as_ref().filter(|c| !c.has_failed())
@@ -132,16 +147,19 @@ async fn init() -> Option<Context> {
     Some(Context { device, queue, name: info.name, backend: info.backend, failed })
 }
 
-/// Whether a usable GPU is present. Used by the GPU equivalence tests and the TUI recovery view.
+/// Whether a usable GPU is present **and** preferred. Used by the GPU equivalence tests and the
+/// TUI recovery view.
 #[allow(dead_code)]
 pub fn available() -> bool {
     context().is_some()
 }
 
-/// Whether the GPU is up already, without starting it: for the UI thread, which must not wait
-/// for a driver (a search brings the GPU up on its own thread, the first time one runs).
+/// Whether the GPU is up already and preferred, without starting it: for the UI thread, which must
+/// not wait for a driver (a search brings the GPU up on its own thread, the first time one runs).
 pub fn is_up() -> bool {
-    !GAVE_UP.load(Ordering::SeqCst) && CONTEXT.get().is_some_and(|c| c.as_ref().is_some_and(|ctx| !ctx.has_failed()))
+    !GAVE_UP.load(Ordering::SeqCst)
+        && prefer_gpu()
+        && CONTEXT.get().is_some_and(|c| c.as_ref().is_some_and(|ctx| !ctx.has_failed()))
 }
 
 /// A short description of the GPU KAT would use, e.g. for a startup line or `--help`. Brings the
