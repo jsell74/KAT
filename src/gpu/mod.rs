@@ -157,16 +157,9 @@ pub fn available() -> bool {
 /// Whether the GPU is up already and preferred, without starting it: for the UI thread, which must
 /// not wait for a driver (a search brings the GPU up on its own thread, the first time one runs).
 pub fn is_up() -> bool {
-<<<<<<< HEAD
     !GAVE_UP.load(Ordering::SeqCst)
         && prefer_gpu()
         && CONTEXT.get().is_some_and(|c| c.as_ref().is_some_and(|ctx| !ctx.has_failed()))
-=======
-    prefer_gpu()
-        && CONTEXT
-            .get()
-            .is_some_and(|c| c.as_ref().is_some_and(|ctx| !ctx.has_failed()))
->>>>>>> 55e9da5 (Flipper export: include crypto key once per remote)
 }
 
 /// A short description of the GPU KAT would use, e.g. for a startup line or `--help`. Brings the
