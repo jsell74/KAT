@@ -110,7 +110,8 @@ fn persist_crypto_keys_locally(capture: &Capture, config_dir: &Path) -> Option<S
 /// `allow_key_file`: when false, never write a Flipper key `.sub` (used so `:pushflipper` does not
 /// push the same crypto key once per press of the same remote — only the first keeps the key file).
 /// Key `.sub` bytes come from live `to_flipper_key` / `hitag2_keys` (no stale memo): after re-recover
-/// the Hitag2 Key line is the new key.
+/// the Hitag2 Key line is the new key. Fiat V1/V2 write that line in **doctor Standard** order
+/// (not the Fiat/cipher bytes stored in `hitag2_keys.txt`); the assets mirror stays file-order.
 /// Filenames are `Protocol_SERIAL[_key|_RAW].sub` so the path is stable per remote (overwrite).
 fn flipper_push_payload(
     capture: &Capture,
