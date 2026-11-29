@@ -20,7 +20,7 @@ pub(super) struct KeeloqBfJob {
     learnings: Vec<u32>,
     captures: usize,
     pub(super) ctl: Arc<Control>,
-    handle: std::thread::JoinHandle<Outcome>,
+    handle: std::thread::JoinHandle<Result<Outcome, String>>,
     started: Instant,
     /// The engine the search runs on, when the progress line first saw it and its progress then
     /// ([`phase_rate`]).
@@ -135,7 +135,19 @@ impl App {
         let ctl = Arc::new(Control::default());
         let worker = Arc::clone(&ctl);
         let (job_frames, job_types) = (frames.clone(), learnings.clone());
-        let handle = std::thread::spawn(move || bf::search(&job_frames, &job_types, &worker));
+        let handle = std::thread::spawn(move || {
+            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| bf::search(&job_frames, &job_types, &worker))) {
+                Ok(outcome) => Ok(outcome),
+                Err(_) => {
+                    #[cfg(feature = "gpu")]
+                    crate::gpu::mark_failed();
+                    Err(
+                        "worker panicked (often GPU lost after sleep/driver reset — try :keydevice cpu)"
+                            .to_string(),
+                    )
+                }
+            }
+        });
         self.status_message = Some(format!(
             "Recovering the KeeLoq key of remote {serial:07X} from {} captures (type {})…",
             frames.len(),
@@ -196,8 +208,8 @@ impl App {
         };
         let secs = job.started.elapsed().as_secs_f64().max(0.001);
         match job.handle.join() {
-            Ok(Outcome::Found(found)) => self.apply_recovered_key(job.serial, &found),
-            Ok(Outcome::NotFound) => {
+            Ok(Ok(Outcome::Found(found))) => self.apply_recovered_key(job.serial, &found),
+            Ok(Ok(Outcome::NotFound)) => {
                 let rate = job.ctl.tested.load(Ordering::Relaxed) as f64 / secs;
                 let mut msg = format!("No magic-serial key fits remote {:07X} (type {})", job.serial, types_label(&job.learnings));
                 if !job.learnings.contains(&8) {
@@ -213,10 +225,17 @@ impl App {
                 }
                 self.last_error = Some(msg);
             }
-            Ok(Outcome::Cancelled) => {
+            Ok(Ok(Outcome::Cancelled)) => {
                 self.status_message = Some(format!("Key recovery for remote {:07X} cancelled", job.serial));
             }
-            Err(_) => self.last_error = Some("Key recovery thread failed".to_string()),
+            Ok(Err(why)) => {
+                self.last_error = Some(format!("KeeLoq key recovery failed: {why}"));
+            }
+            Err(_) => {
+                self.last_error = Some(
+                    "KeeLoq key recovery thread failed (often GPU device lost — try :keydevice cpu)".to_string(),
+                );
+            }
         }
     }
 

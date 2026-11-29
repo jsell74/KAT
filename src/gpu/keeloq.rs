@@ -60,7 +60,21 @@ struct FrameGpu {
 /// The candidate manufacturer keys (`man`, i.e. candidate `<< shift`) the GPU keeps for `range`
 /// and how far it got, or [`GpuFilter::Declined`] for the CPU. `ctl.cancel` stops it; `ctl.tested`
 /// tracks progress and `ctl.engine` says what runs.
+///
+/// A wgpu panic (e.g. "Parent device is lost" after sleep) is caught → [`GpuFilter::Declined`].
 pub fn filter(frames: &[Frame], learning: u32, range: Range<u64>, ctl: &Control) -> GpuFilter {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| filter_inner(frames, learning, range, ctl))) {
+        Ok(v) => v,
+        Err(_) => {
+            super::mark_failed();
+            super::give_up("KeeLoq filter panicked");
+            tracing::warn!("GPU KeeLoq filter panicked (device lost?); falling back to CPU");
+            GpuFilter::Declined
+        }
+    }
+}
+
+fn filter_inner(frames: &[Frame], learning: u32, range: Range<u64>, ctl: &Control) -> GpuFilter {
     let (shift, width) = layout(learning);
     let end = range.end.min(1 << width);
     // Set aside by an earlier search (or type): no thread, and the progress line keeps its note.
