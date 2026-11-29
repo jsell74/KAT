@@ -1034,7 +1034,8 @@ impl ProtocolDecoder for FiatV1Decoder {
         // Every key KAT can TX with (embedded, hitag2_keys, ARF L2/L4): Flipper needs Hitag2 Key
         // on the .sub, not only the rolling Key/Raw frame.
         if let Some((hitag2_key, epoch)) = Self::resolve_key(&f) {
-            // doctor-firmware's `fiat_v1_hitag2_key_cipher_to_disk`: the standard order.
+            // doctor / qDoctor: `.sub` Hitag2 Key is Standard order (cipher → rotate).
+            // `hitag2_keys.txt` stays Fiat/cipher; do not copy that file's bytes onto this line.
             key.push_hex_bytes("Hitag2 Key", &KeyOrder::FiatBcm.standard(hitag2_key));
             key.push_u32("Hitag2 Epoch", epoch);
         }
@@ -1476,6 +1477,31 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// Push / Export Flipper key: Davide's remote 0A3BFA2B — `hitag2_keys.txt` holds Fiat
+    /// `BE F2 92 F7 C0 5F`, but the `.sub` `Hitag2 Key` line must be doctor Standard
+    /// `C0 5F BE F2 92 F7` (not a copy of the assets file bytes).
+    #[test]
+    fn hitag2_key_line_is_doctor_standard_not_fiat_file_order() {
+        let fiat = [0xBE, 0xF2, 0x92, 0xF7, 0xC0, 0x5F];
+        let standard = KeyOrder::FiatBcm.standard(fiat);
+        assert_eq!(standard, [0xC0, 0x5F, 0xBE, 0xF2, 0x92, 0xF7]);
+        let uid = 0x0A3B_FA2Bu32;
+        let hop = hitag2::fiat_bcm_authenticator(uid, BUTTON_UNLOCK, 0x101, &fiat, 0);
+        let raw = FiatV1Decoder::build_raw(uid, BUTTON_UNLOCK, 0x101, hop, 2);
+        let sig = FiatV1Decoder::decoded_signal(&raw, VARIANT_A);
+        hitag2_keys::tests::remember_for_test(uid, fiat);
+        assert_eq!(FiatV1Decoder::resolve_key(&FiatV1Decoder::fields(&raw)), Some((fiat, 0)));
+        let text = text_of(&FiatV1Decoder::new(), &sig);
+        assert!(
+            text.contains("\nHitag2 Key: C0 5F BE F2 92 F7\nHitag2 Epoch: 0\n"),
+            "doctor Standard required; got:\n{text}"
+        );
+        assert!(
+            !text.contains("\nHitag2 Key: BE F2 92 F7 C0 5F\n"),
+            "must not write Fiat/hitag2_keys.txt order on the .sub line:\n{text}"
+        );
     }
 
     /// A key saved for the remote (`hitag2_keys.txt`, e.g. by "Recover key (HiTag2)") is used
