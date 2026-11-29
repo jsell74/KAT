@@ -189,15 +189,21 @@ impl App {
             .retain(|w| matches!(w, Waiting::Listed { asked: true, .. }));
     }
 
-    /// Queue the key search of each listed capture in `ids` that needs one and has no result yet
-    /// (`autobf`; nothing when it is off). PSA, KeeLoq and HiTag2. One search per remote unless a
+    /// For each listed capture in `ids`: persist any known HiTag2 / KeeLoq `BF_` key to the local
+    /// keystore (always — even when `autobf` is off), then queue a key search when `autobf` is on
+    /// and the capture still needs one. PSA, KeeLoq and HiTag2. One search per remote unless a
     /// saved key fails to verify a new hop — then that key is forgotten and the search runs again.
     pub(super) fn auto_bf_listed(&mut self, ids: impl IntoIterator<Item = u32>) {
-        if !self.storage.config.autobf {
-            return;
-        }
+        let config_dir = self.storage.config_dir().clone();
+        let autobf = self.storage.config.autobf;
         for id in ids {
             let Some(c) = self.captures.iter().find(|c| c.id == id).cloned() else { continue };
+            // Embedded / resolved Hitag2 keys show in the UI without Hell; write them to
+            // hitag2_keys.txt here (RX, import, session restore) so the keystore is not Push-only.
+            let _ = super::key_files::persist_crypto_keys_locally(&c, &config_dir);
+            if !autobf {
+                continue;
+            }
             if self.key_search_planned(id) {
                 continue;
             }
