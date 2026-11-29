@@ -67,18 +67,18 @@ saved 2026-11-04 10:31
 The time is on this computer's clock, like the times in the captures list; `session.json` and
 `.fob` files keep UTC.
 
-- **y** restores the captures with their ids. Captures that match a saved `.fob` get their ★ marker
-  (see below) without a status message.
-- **n** starts an empty session and keeps the old file as `session.json.bak` (one generation; the
-  next decline replaces it). Rename it back to `session.json` to get it offered again.
-- Other keys, **Esc** included, leave the prompt open: declining moves the file aside, so it takes
-  the deliberate **n** (Esc used to count as "no").
+Startup **restores automatically** (no y/n): captures come back with their ids. The status line
+says how many were restored, and if Unknown is hidden (`show_unknown_signals = false`) how many
+rows the list shows (`U` / `:unknown` to show them). Captures that match a saved `.fob` get their
+★ marker without a separate status message. To start empty, use `:clear` (deletes the session
+files). If you still have an old `session.json.bak` from a declined prompt, rename it to
+`session.json` and reopen KAT.
 
-Order of the startup prompts: the "no HackRF or RTL-SDR" warning first, then the restore prompt,
-then the import prompt for files in the import folder. Restored captures keep their ids and imports
-are numbered after them. Import files whose captures are already in the restored session (same
-path relative to the import folder) are not offered again; if none are left, the import prompt
-is skipped.
+Order of the startup steps: the "no HackRF or RTL-SDR" warning first (session restores when that
+is dismissed), then the import prompt for files in the import folder. Restored captures keep their
+ids and imports are numbered after them. Import files whose captures are already in the restored
+session (same path relative to the import folder) are not offered again; if none are left, the
+import prompt is skipped.
 
 ### Robustness
 
@@ -102,7 +102,7 @@ The saved session keeps the **newest** `max_captures` captures of the list (conf
 default 100, `0` = no limit). The list in memory is not trimmed. When it grows past the limit the
 status bar says so once ("The saved session keeps the newest 100 captures …"), so you can export
 older captures you want to keep. A session file with more captures than the current limit restores
-its newest `max_captures`, and the prompt then says "Restore the newest 100 of 130 captures".
+its newest `max_captures`, and the status line then says so.
 
 ### `:clear`
 
@@ -116,7 +116,7 @@ touched. `:delete all` only empties the list (the session follows on the next au
 ```ini
 [session]
 ; Autosave every capture (raw pairs and metadata included) to session.json in this
-; directory and offer to restore them at the next start. The file holds rolling codes:
+; directory and restore them automatically at the next start. The file holds rolling codes:
 ; it is written with owner-only permissions (0600). :clear deletes it.
 session_autosave = true
 ```

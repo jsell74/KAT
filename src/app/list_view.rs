@@ -701,6 +701,19 @@ mod tests {
         assert!(visible(&list, "unknown", Sort::default(), false, false).is_empty());
     }
 
+    /// After session restore the selection often lands on the last row (Unknown). With Unknown
+    /// hidden, [`nearest`] must still pick a decoded row so the list is not empty of focus.
+    #[test]
+    fn nearest_skips_hidden_unknown_after_restore_tail() {
+        let list = list();
+        let view = visible(&list, "", Sort::default(), false, false);
+        assert!(!view.is_empty());
+        let unknown_at = list.iter().position(|c| c.status == CaptureStatus::Unknown).unwrap();
+        let sel = nearest(&view, unknown_at).expect("a visible neighbour");
+        assert_ne!(list[sel].status, CaptureStatus::Unknown);
+        assert!(view.contains(&sel));
+    }
+
     /// List duplicates are by serial: later presses of the same remote (different button/counter)
     /// collapse to the **latest** row; a different serial stays visible. No serial → not collapsed.
     #[test]
