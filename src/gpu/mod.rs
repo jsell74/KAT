@@ -177,14 +177,12 @@ static CONTEXT: OnceLock<Option<Context>> = OnceLock::new();
 /// search too, and [CONTEXT] may still be initialising on the abandoned thread.
 static GAVE_UP: AtomicBool = AtomicBool::new(false);
 
-<<<<<<< HEAD
 /// [GAVE_UP] for OpenCL: a separate driver stack, so a HiTag2 search may still try wgpu.
 static GAVE_UP_OPENCL: AtomicBool = AtomicBool::new(false);
-=======
+
 /// Config / `:keydevice`: when false, KeeLoq and HiTag2 searches stay on the CPU even if a card
 /// is present (`key_search_device = cpu` in config.ini). Default true = use the GPU when usable.
 static PREFER_GPU: AtomicBool = AtomicBool::new(true);
->>>>>>> e283417 (Add key_search_device: GPU or CPU for KeeLoq/HiTag2)
 
 /// Name of the thread a GPU search runs on ([`watch::watch`], for `gpu::hitag2` and `gpu::keeloq`):
 /// the panic hook leaves the terminal alone for it, since wgpu turns a lost device into a panic
@@ -317,6 +315,14 @@ async fn init() -> Option<Context> {
     Some(Context { device, queue, name: info.name, backend: info.backend, failed })
 }
 
+/// Mark the shared GPU unusable (e.g. after a caught panic / device-lost). Later searches skip it
+/// and use the CPU until process restart.
+pub fn mark_failed() {
+    if let Some(Some(ctx)) = CONTEXT.get() {
+        ctx.failed.store(true, Ordering::SeqCst);
+    }
+}
+
 /// Whether a usable GPU is present **and** preferred. Used by the GPU equivalence tests and the
 /// TUI recovery view.
 #[allow(dead_code)]
@@ -386,5 +392,12 @@ mod tests {
         assert_eq!(Backend::parse("wgpu"), Some(Backend::Vulkan));
         assert_eq!(Backend::parse("auto"), Some(Backend::Auto));
         assert_eq!(Backend::parse("cuda"), None);
+    }
+
+    #[test]
+    fn mark_failed_is_safe_before_context_init() {
+        // No panic when the OnceLock is still empty (recovery thread may call this after a panic).
+        mark_failed();
+        assert!(!is_up() || CONTEXT.get().is_some());
     }
 }
