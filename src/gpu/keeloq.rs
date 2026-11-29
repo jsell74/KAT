@@ -45,7 +45,20 @@ struct FrameGpu {
 
 /// Candidate manufacturer keys (`man`, i.e. candidate `<< shift`) the GPU keeps for `range`, or
 /// `None` to fall back to the CPU. `ctl.cancel` stops it; `ctl.tested` tracks progress.
+///
+/// A wgpu panic (e.g. "Parent device is lost" after sleep) is caught → `None` (CPU fallback).
 pub fn filter(frames: &[Frame], learning: u32, range: std::ops::Range<u64>, ctl: &Control) -> Option<Vec<u64>> {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| filter_inner(frames, learning, range, ctl))) {
+        Ok(v) => v,
+        Err(_) => {
+            super::mark_failed();
+            tracing::warn!("GPU KeeLoq filter panicked (device lost?); falling back to CPU");
+            None
+        }
+    }
+}
+
+fn filter_inner(frames: &[Frame], learning: u32, range: std::ops::Range<u64>, ctl: &Control) -> Option<Vec<u64>> {
     let (shift, width) = layout(learning);
     let end = range.end.min(1 << width);
     if range.start >= end || end - range.start < MIN_RANGE {
