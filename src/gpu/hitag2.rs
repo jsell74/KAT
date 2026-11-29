@@ -57,7 +57,30 @@ struct Params {
 
 /// The lowest candidate index in `cands` (searched over `range`) with a state verifying any of
 /// `reqs`. `cancel` stops it between chunks; `progress` counts candidates scanned.
+///
+/// A wgpu panic (typical after sleep / "Parent device is lost") is caught and returned as
+/// [`GpuSearch::Unavailable`] so the caller falls back to CPU instead of killing the recovery
+/// thread (and the TUI).
 pub fn lowest_hit(
+    hop: u32,
+    reqs: &[GpuReq],
+    cands: &[u64],
+    range: std::ops::Range<u32>,
+    cancel: &AtomicBool,
+    progress: &AtomicU32,
+) -> GpuSearch {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| lowest_hit_inner(hop, reqs, cands, range, cancel, progress)))
+    {
+        Ok(s) => s,
+        Err(_) => {
+            super::mark_failed();
+            tracing::warn!("GPU HiTag2 search panicked (device lost?); falling back to CPU");
+            GpuSearch::Unavailable
+        }
+    }
+}
+
+fn lowest_hit_inner(
     hop: u32,
     reqs: &[GpuReq],
     cands: &[u64],

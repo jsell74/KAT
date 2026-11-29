@@ -369,7 +369,11 @@ impl App {
             Ok(PsaBruteForceOutcome::Cancelled) => {
                 self.status_message = Some(format!("Key recovery for #{id:02} cancelled"));
             }
-            Err(_) => self.last_error = Some("Key recovery thread failed".to_string()),
+            Err(_) => {
+                self.last_error = Some(
+                    "PSA key recovery thread failed (try again; PSA stays on CPU)".to_string(),
+                );
+            }
         }
     }
 
@@ -392,7 +396,11 @@ impl App {
                 frame.data,
                 frame.data_extra.unwrap_or_default()
             ),
-            Err(_) => self.last_error = Some("Key recovery thread failed".to_string()),
+            Err(_) => {
+                self.last_error = Some(
+                    "PSA key recovery thread failed (try again; PSA stays on CPU)".to_string(),
+                );
+            }
         }
     }
 }
