@@ -425,10 +425,14 @@ fn main() -> Result<()> {
     // here (e.g. the config folder cannot be created) prints normally and leaves the shell usable.
     let mut app = App::new()?;
     if let Some(path) = cli.iq {
-        // A file needs no radio: skip the "no device" warning, but not the restore and import
-        // prompts (skipping the restore prompt left autosave off for the whole run).
+        // A file needs no radio: skip the "no device" warning; still auto-restore the session and
+        // offer the import prompt (skipping restore used to leave autosave odd for the run).
         if app.input_mode == InputMode::HackRfNotDetected {
-            app.input_mode = app.next_startup_mode();
+            if app.has_pending_session_restore() {
+                app.restore_session();
+            } else {
+                app.input_mode = app.next_startup_mode();
+            }
         }
         app.start_iq_file(path, cli.freq, cli.rate);
     }
@@ -680,8 +684,14 @@ fn run_app<B: ratatui::backend::Backend>(terminal: &mut Terminal<B>, app: &mut A
 
                         // Startup: HackRF not detected — any key to dismiss
                         InputMode::HackRfNotDetected => {
-                            // Next: session restore prompt, then import prompt, then normal.
-                            app.input_mode = app.next_startup_mode();
+                            // Next: auto-restore saved session (if any), then import prompt, then normal.
+                            // Do not leave a y/n restore prompt here: pressing n after "no radio"
+                            // used to decline the session and hide every capture.
+                            if app.has_pending_session_restore() {
+                                app.restore_session();
+                            } else {
+                                app.input_mode = app.next_startup_mode();
+                            }
                         }
 
                         // Startup: found .fob files, y/n to import
