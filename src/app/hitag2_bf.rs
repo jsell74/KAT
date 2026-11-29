@@ -56,7 +56,8 @@ pub(super) struct Hitag2BfJob {
     /// The first capture's protocol: the key is saved in that protocol's byte order.
     remote: Hitag2Remote,
     pub(super) ctl: Arc<BruteForceControl>,
-    handle: std::thread::JoinHandle<BruteForceOutcome>,
+    /// `Err` when the worker panicked (caught); join itself should not poison.
+    handle: std::thread::JoinHandle<Result<BruteForceOutcome, String>>,
     started: Instant,
 }
 
@@ -207,7 +208,21 @@ impl App {
         };
         let ctl = Arc::new(BruteForceControl::default());
         let worker = Arc::clone(&ctl);
-        let handle = std::thread::spawn(move || hell::recover_key_any(&requests, &worker));
+        // Catch wgpu "Parent device is lost" (and any other panic) so the TUI stays up; GPU
+        // path already catch_unwind's, this is the last line of defence.
+        let handle = std::thread::spawn(move || {
+            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| hell::recover_key_any(&requests, &worker))) {
+                Ok(outcome) => Ok(outcome),
+                Err(_) => {
+                    #[cfg(feature = "gpu")]
+                    crate::gpu::mark_failed();
+                    Err(
+                        "worker panicked (often GPU lost after sleep/driver reset — try :keydevice cpu)"
+                            .to_string(),
+                    )
+                }
+            }
+        });
         self.status_message =
             Some(format!("Recovering the HiTag2 key of remote {:08X} from #{id:02} and #{partner:02}…", f1.uid));
         self.hitag2_bf_job = Some(Hitag2BfJob {
@@ -267,8 +282,8 @@ impl App {
         let took = duration_label(job.started.elapsed().as_secs_f64());
         let [first, second] = job.capture_ids;
         match job.handle.join() {
-            Ok(BruteForceOutcome::Found(found)) => self.apply_hitag2_key(job.uid, job.remote, &found, &took),
-            Ok(BruteForceOutcome::NotFound) => {
+            Ok(Ok(BruteForceOutcome::Found(found))) => self.apply_hitag2_key(job.uid, job.remote, &found, &took),
+            Ok(Ok(BruteForceOutcome::NotFound)) => {
                 for c in self.captures.iter_mut().filter(|c| job.capture_ids.contains(&c.id)) {
                     c.key_recovery = Some(KeyRecovery::NotFound(LABEL.to_string()));
                 }
@@ -282,10 +297,17 @@ impl App {
                 }
                 self.last_error = Some(msg);
             }
-            Ok(BruteForceOutcome::Cancelled) => {
+            Ok(Ok(BruteForceOutcome::Cancelled)) => {
                 self.status_message = Some(format!("Key recovery for remote {:08X} cancelled", job.uid));
             }
-            Err(_) => self.last_error = Some("Key recovery thread failed".to_string()),
+            Ok(Err(why)) => {
+                self.last_error = Some(format!("HiTag2 key recovery failed: {why}"));
+            }
+            Err(_) => {
+                self.last_error = Some(
+                    "HiTag2 key recovery thread failed (often GPU device lost — try :keydevice cpu)".to_string(),
+                );
+            }
         }
     }
 
