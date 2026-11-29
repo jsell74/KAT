@@ -174,7 +174,7 @@ pub enum InputMode {
     HackRfNotDetected,
     /// Startup prompt: found .fob files, import? (y/n)
     StartupImport,
-    /// Startup prompt: restore the captures of the saved session? (y/n)
+    /// Legacy startup restore prompt (y/n); startup now auto-restores — kept for leftover handlers.
     SessionRestore,
     /// `:clear` confirmation: delete every capture and the saved session? (y/n)
     ConfirmClear,
