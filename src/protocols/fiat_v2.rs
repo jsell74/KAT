@@ -722,8 +722,8 @@ impl ProtocolDecoder for FiatV2Decoder {
         key.push_u32("Cnt", Self::counter(&raw).into());
         key.push_u32("Hop", hop);
         key.push_hex_bytes("Raw", &raw);
-        // Crypto key when KAT has one (ARF known or hitag2_keys): Flipper-ARF's optional Hitag2
-        // lines, so Push / Export Flipper key carry the key with the signal.
+        // Crypto key when KAT has one (ARF known or hitag2_keys). doctor / qDoctor: Standard
+        // order on the `.sub` line (not Fiat/`hitag2_keys.txt` cipher bytes).
         if let Some(hitag2_key) = Self::find_key(&raw).map(|(k, _)| k) {
             key.push_hex_bytes("Hitag2 Key", &KeyOrder::FiatBcm.standard(hitag2_key));
             key.push_u32("Hitag2 Epoch", 0);
