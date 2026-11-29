@@ -1,10 +1,10 @@
 //! Session persistence for [`App`] (file format and I/O: [`crate::session`]).
 //!
-//! - Startup: the saved session is loaded in [`App::init_app_extensions`]; if it has captures the
-//!   user is asked "Restore N captures from your last session? (y/n)". The prompt comes after the
-//!   no-device warning and before the import prompt (restored captures keep their ids, imports
-//!   follow them, and import files already in the restored session are not offered again).
-//!   Declining keeps the old file as `session.json.bak`; an unreadable file is kept the same way.
+//! - Startup: the saved session is loaded in [`App::init_app_extensions`] and **restored
+//!   automatically** when it has captures (after the no-device warning, before the import prompt).
+//!   Restored captures keep their ids; imports follow them, and import files already in the
+//!   restored session are not offered again. A fresh list is `:clear` (with confirmation), which
+//!   also deletes the session file; an unreadable file is kept as `session.json.bak`.
 //! - Autosave: every UI tick compares a fingerprint of the captures with the last saved one and
 //!   queues a snapshot for the writer thread when it changed, at most once a second
 //!   ([`crate::session::Autosave`]); dropping the app (quit, error exit, panic unwind) saves once
@@ -61,8 +61,8 @@ pub struct RestorePrompt {
 }
 
 impl App {
-    /// Called once at the end of [`App::new`]: load the saved session (queueing its restore prompt)
-    /// and start the session writer and the saved-fob index scan.
+    /// Called once at the end of [`App::new`]: load and auto-restore the saved session (or queue it
+    /// until the no-radio warning is dismissed) and start the session writer and saved-fob index.
     pub(super) fn init_app_extensions(&mut self) {
         self.init_session();
         self.start_saved_fob_scan();
@@ -101,9 +101,10 @@ impl App {
         Ok(())
     }
 
-    /// Mode after a startup prompt: restore prompt, then import prompt, then normal.
+    /// Mode after a startup step: pending auto-restore (rare), then import prompt, then normal.
     pub fn next_startup_mode(&self) -> InputMode {
         if self.session.pending_restore.is_some() {
+            // Should be applied via [`Self::restore_session`] before this is consulted.
             InputMode::SessionRestore
         } else if !self.pending_fob_files.is_empty() {
             InputMode::StartupImport
@@ -185,40 +186,53 @@ impl App {
                 }
             }
             self.session.writer = Some(SessionWriter::spawn(paths.clone()));
-            // The disk holds the old session, memory nothing: nothing to save until something changes
-            // (and nothing at all while the restore prompt is pending).
+            // Disk holds the old session, memory nothing until restore (or until the user captures
+            // something). Autosave stays quiet while a restore is still pending (e.g. during the
+            // no-radio warning).
             self.session
                 .autosave
                 .set_saved(session::fingerprint(&self.captures, self.next_capture_id));
         }
         self.session.paths = Some(paths);
         if self.session.pending_restore.is_some() {
+            // Auto-restore unless the no-radio warning is up (then restore when it is dismissed).
             if self.input_mode != InputMode::HackRfNotDetected {
-                self.input_mode = InputMode::SessionRestore;
+                self.restore_session();
             }
         } else {
             self.saved_fobs.announce_from(self.next_capture_id);
         }
     }
 
-    /// 'y' at the restore prompt.
-    fn restore_session(&mut self) {
+    /// Whether a saved session is waiting to be applied (e.g. during the no-radio warning).
+    pub fn has_pending_session_restore(&self) -> bool {
+        self.session.pending_restore.is_some()
+    }
+
+    /// Apply the pending saved session (startup auto-restore, or leftover `y` on the old prompt).
+    pub fn restore_session(&mut self) {
         if let Some(s) = self.session.pending_restore.take() {
             let (total, skipped) = (s.captures.len(), s.skipped);
             let max = self.storage.config.max_captures;
             let added = session::restore_into(&mut self.captures, &mut self.next_capture_id, s, max);
-            // autobf: restored undecrypted PSA captures without a search result get one.
+            // Persist known keys + autobf for restored undecrypted PSA / HiTag2 / KeeLoq.
             let ids: Vec<u32> = self.captures.iter().map(|c| c.id).collect();
             self.auto_bf_listed(ids);
             // Import files whose captures are already in the restored session are not offered again.
             let import_dir = self.storage.import_dir().clone();
             drop_restored_imports(&mut self.pending_fob_files, &self.captures, &import_dir);
             if added > 0 {
+                // Last row is often Unknown; with Unknown hidden, keep a visible selection.
                 self.selected_capture = Some(self.captures.len() - 1);
+                self.keep_selection_shown();
             }
+            let shown = self.visible_captures().len();
             let mut msg = format!("Restored {added} capture{} from the last session", plural(added));
             if added < total {
                 msg.push_str(&format!(" (newest {} of {}: max_captures)", added, total));
+            }
+            if shown < added && !self.storage.config.show_unknown_signals {
+                msg.push_str(&format!(" · {shown} shown (Unknown hidden, U to show)"));
             }
             if skipped > 0 {
                 msg.push_str(&format!("; {} unreadable skipped (copy in session.json.bak)", skipped));
@@ -229,7 +243,8 @@ impl App {
         self.input_mode = self.next_startup_mode();
     }
 
-    /// 'n' at the restore prompt: start fresh, keep the old file as `session.json.bak`.
+    /// Legacy `n` on the old restore prompt: start fresh, keep the old file as `session.json.bak`.
+    /// Startup no longer offers that prompt (`:clear` empties the list instead).
     fn decline_session_restore(&mut self) {
         if self.session.pending_restore.take().is_some() {
             if let Some(paths) = &self.session.paths {
