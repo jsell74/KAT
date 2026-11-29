@@ -75,10 +75,11 @@ fn hitag2_file_key_bytes(shown: hitag2_keys::ShownKey) -> [u8; 6] {
     }
 }
 
-/// Flush known crypto keys for `capture` to the local config dir (idempotent).
-/// HiTag2 → `hitag2_keys.txt`; KeeLoq recovered → `keeloq_mfcodes_user` as `BF_<serial>`.
+/// Flush known crypto keys for `capture` to the local config dir (idempotent, uncapped).
+/// HiTag2 → `hitag2_keys.txt` when [`hitag2_keys::shown_key`] finds one (embedded, recovered, or
+/// saved — not only after Push / Hell); KeeLoq recovered → `keeloq_mfcodes_user` as `BF_<serial>`.
 /// Returns a short note when something was written or failed; `None` when there was nothing to do.
-fn persist_crypto_keys_locally(capture: &Capture, config_dir: &Path) -> Option<String> {
+pub(super) fn persist_crypto_keys_locally(capture: &Capture, config_dir: &Path) -> Option<String> {
     let mut notes = Vec::new();
 
     if let Ok(frame) = hitag2_bf::frame_of(capture) {
@@ -653,6 +654,54 @@ mod tests {
         assert!(show_key_decoded(&c));
         assert!(!delete_key_offered(&c), "no saved HiTag2/BF key");
         assert!(capture_crypto_key_status_text(&c).is_none(), "no crypto key without keystore hit");
+    }
+
+    /// A Fiat V1 remote whose key is known (shown in the UI) must land in `hitag2_keys.txt` without
+    /// waiting for Push — same path RX / import / session restore use via `auto_bf_listed`.
+    #[test]
+    fn persist_crypto_keys_writes_hitag2_keystore_from_shown_key() {
+        use crate::protocols::hitag2_hell as hell;
+        let dir = std::env::temp_dir().join(format!("kat_hitag2_persist_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // UID unused elsewhere: hitag2_keys DB is process-global.
+        let uid = 0x0A3B_FA2Bu32;
+        let key_std: u64 = 0xC05F_BEF2_92F7; // Standard; Hell/Fiat file order = BEF292F7C05F
+        let fiat = [0xBE, 0xF2, 0x92, 0xF7, 0xC0, 0x5F];
+        let (btn, ctrl) = (0x4u8, 0x101u16);
+        let hop = hell::authenticator(key_std, uid, u32::from(ctrl), btn);
+        let mut raw = [0u8; 13];
+        raw[1] = 0x01;
+        raw[2..6].copy_from_slice(&uid.to_be_bytes());
+        raw[6] = (btn << 4) | (ctrl >> 6) as u8;
+        raw[7] = (((ctrl & 0x3F) << 2) as u8) | (hop >> 30) as u8;
+        raw[8] = (hop >> 22) as u8;
+        raw[9] = (hop >> 14) as u8;
+        raw[10] = (hop >> 6) as u8;
+        raw[11] = ((hop << 2) as u8) | 0x02;
+        raw[12] = raw[..12].iter().fold(0x01, |a, b| a ^ b);
+        hitag2_keys::tests::remember_for_test(uid, fiat);
+        let mut c = Capture::from_pairs(1, 433_920_000, Vec::new());
+        c.protocol = Some("Fiat V1".into());
+        c.status = CaptureStatus::EncoderCapable;
+        (c.serial, c.button, c.counter, c.crc_valid) = (Some(uid), Some(btn), Some(ctrl), true);
+        c.data = u64::from_be_bytes(raw[..8].try_into().unwrap());
+        c.data_count_bit = 104;
+        c.data_extra = Some(raw[8..].iter().fold(0u64, |a, &b| (a << 8) | u64::from(b)));
+        assert!(hitag2_keys::shown_key("Fiat V1", &c.decoded_signal()).is_some());
+        let note = persist_crypto_keys_locally(&c, &dir);
+        assert!(note.as_ref().is_some_and(|n| n.contains("HiTag2")), "{note:?}");
+        let text = std::fs::read_to_string(dir.join(hitag2_keys::FILE_NAME)).unwrap();
+        assert!(text.contains(&format!("{uid:08X}")), "{text}");
+        assert!(text.contains("BEF292F7C05F"), "Fiat/cipher order in file:\n{text}");
+        assert!(persist_crypto_keys_locally(&c, &dir).is_some());
+        let text2 = std::fs::read_to_string(dir.join(hitag2_keys::FILE_NAME)).unwrap();
+        assert_eq!(
+            text2.lines().filter(|l| l.starts_with(&format!("{uid:08X}"))).count(),
+            1,
+            "{text2}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
