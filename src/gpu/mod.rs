@@ -147,6 +147,14 @@ async fn init() -> Option<Context> {
     Some(Context { device, queue, name: info.name, backend: info.backend, failed })
 }
 
+/// Mark the shared GPU unusable (e.g. after a caught panic / device-lost). Later searches skip it
+/// and use the CPU until process restart.
+pub fn mark_failed() {
+    if let Some(Some(ctx)) = CONTEXT.get() {
+        ctx.failed.store(true, Ordering::SeqCst);
+    }
+}
+
 /// Whether a usable GPU is present **and** preferred. Used by the GPU equivalence tests and the
 /// TUI recovery view.
 #[allow(dead_code)]
@@ -179,4 +187,16 @@ pub fn description_if_up() -> Option<String> {
 
 fn describe(c: &Context) -> String {
     format!("{} ({:?})", c.name, c.backend)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mark_failed_is_safe_before_context_init() {
+        // No panic when the OnceLock is still empty (recovery thread may call this after a panic).
+        mark_failed();
+        assert!(!is_up() || CONTEXT.get().is_some());
+    }
 }
