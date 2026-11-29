@@ -26,9 +26,11 @@
 //! doctor-firmware's prompt wants.
 //!
 //! KAT reads the file once at startup ([`load`]) and writes it when "Recover key (HiTag2)" finds a
-//! key ([`save_key`]) and when a loaded key file names a key that fits its frame
-//! ([`adopt_file_key`]). The seed column (doctor-firmware's Renault seed) is kept but not read:
-//! KAT recovers Renault seeds from the frame itself.
+//! key ([`save_key`]), when a loaded key file names a key that fits its frame ([`adopt_file_key`]),
+//! and whenever a listed capture already has a known HiTag2 key (embedded / resolved / saved —
+//! `app/key_files::persist_crypto_keys_locally` on RX, import, session restore, and Push). The seed
+//! column (doctor-firmware's Renault seed) is kept but not read: KAT recovers Renault seeds from
+//! the frame itself.
 //!
 //! **No size cap / eviction.** Unlike some Flipper firmwares' fixed `HITAG2_KEY_DB_SIZE` ring,
 //! KAT's session DB and `hitag2_keys.txt` keep every distinct UID: a new remote is appended, an
