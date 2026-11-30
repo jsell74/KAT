@@ -332,6 +332,16 @@ impl App {
         self.hitag2_key_memo.set(None);
         self.hitag2_offer_memo.set(None);
         let fresh = mark_recovered(&mut self.captures, uid);
+        // Re-export local .sub so Hitag2 Key (Standard) lands in exports/auto after Hell.
+        if let Some(c) = self
+            .captures
+            .iter()
+            .rev()
+            .find(|c| frame_of(c).is_ok_and(|f| f.uid == uid))
+            .cloned()
+        {
+            let _ = super::key_files::auto_export_sub_locally(&c, &self.protocols, self.storage.export_dir());
+        }
         // Hitag2 RKE is decode-only (no verified transmitter): the key is recovered and saved, but
         // KAT does not send fresh codes for it, unlike Fiat V1 / Renault V1 / Fiat V2.
         let effect = if remote == Hitag2Remote::Hitag2Rke {

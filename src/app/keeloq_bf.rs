@@ -250,6 +250,9 @@ impl App {
             c.key_recovery = Some(crate::capture::KeyRecovery::Recovered(format!("KeeLoq type {}", best.learning)));
             decoded += 1;
         }
+        if let Some(c) = self.captures.iter().rev().find(|c| is_keeloq(c) && c.serial == Some(serial)).cloned() {
+            let _ = super::key_files::auto_export_sub_locally(&c, &self.protocols, self.storage.export_dir());
+        }
         let also = if found.len() > 1 {
             format!(" ({} keys fit; the one with the closest counters is used)", found.len())
         } else {
