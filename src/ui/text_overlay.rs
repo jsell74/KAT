@@ -120,6 +120,8 @@ COMMANDS   (ID: 4  #4  1,3,5  1 3 5  1-5)
                        :panic)
   :replay <ID>         Re-send captures as recorded
   :load [file|dir]     Load .fob/.sub/IQ files, browse
+  :import [file|dir]   Import .sub/.fob (default:
+                       exports/auto; browse; key kept)
   :iq <file> [MHz] [rate]
                        Decode an IQ recording (:iq stop)
   :record [file]       Record raw IQ (:record stop)

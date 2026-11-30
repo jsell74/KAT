@@ -402,9 +402,9 @@ fn empty_hint(connected: bool, receiving: bool) -> &'static str {
     if receiving {
         "No captures yet — receiving: press a button on the remote"
     } else if connected {
-        "No captures yet — press r to receive, or :load a file"
+        "No captures yet — press r to receive, or :import"
     } else {
-        "No captures yet — :load a file, or :new to add a remote"
+        "No captures yet — :import, :load, or :new"
     }
 }
 
@@ -1130,7 +1130,7 @@ mod tests {
     /// An empty list says what to do next, and every hint fits the narrowest terminal's list.
     #[test]
     fn an_empty_list_says_what_to_do_next() {
-        assert!(empty_hint(false, false).contains(":load a file, or :new"));
+        assert!(empty_hint(false, false).contains(":import, :load, or :new"));
         assert!(empty_hint(true, false).contains("press r to receive"));
         // While a radio receives, `r` would stop it: the hint is about the remote.
         for connected in [false, true] {
