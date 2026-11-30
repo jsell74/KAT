@@ -23,6 +23,10 @@
 //!   (`/ext/subghz/assets/hitag2_keys.txt`, overwrite). SD filenames are
 //!   `Protocol_SERIAL_key.sub` / `Protocol_SERIAL_RAW.sub` (stable overwrite).
 //!   Bluetooth file transfer is not used; USB is the path KAT already uses.
+//! - **Auto local `.sub`**: on every decoded capture (RX / import / session restore, and again
+//!   when a HiTag2/KeeLoq key is recovered), [`auto_export_sub_locally`] writes the same bytes
+//!   under `{export_directory}/auto/` (default `~/.config/KAT/exports/auto`), overwrite per remote,
+//!   Flipper not required.
 
 use anyhow::Result;
 use std::path::Path;
@@ -70,6 +74,38 @@ fn hitag2_file_key_bytes(shown: hitag2_keys::ShownKey) -> [u8; 6] {
     match shown.order {
         KeyOrder::FiatBcm => shown.fiat_order().unwrap_or(shown.standard),
         KeyOrder::Standard => shown.standard,
+    }
+}
+
+/// Subfolder under the configured export directory for automatic `.sub` writes on decode
+/// (`~/.config/KAT/exports/auto` by default).
+pub const AUTO_SUB_DIR: &str = "auto";
+
+/// Write a Flipper-format `.sub` for a decoded capture under `{export_dir}/auto/`
+/// (`Protocol_SERIAL_key.sub` or `_RAW.sub`, same stem as Push; overwrite). Independent of Flipper
+/// USB. Hitag2 Key lines stay doctor Standard via `to_flipper_key`. `None` when Unknown / nothing
+/// to write; `Some` is a short note (ok or error).
+pub(super) fn auto_export_sub_locally(
+    capture: &Capture,
+    protocols: &ProtocolRegistry,
+    export_dir: &Path,
+) -> Option<String> {
+    if capture.status == CaptureStatus::Unknown || capture.protocol.is_none() {
+        return None;
+    }
+    let (bytes, sd_path, kind) = flipper_push_payload(capture, protocols, true).ok()?;
+    let name = sd_path.rsplit('/').next()?;
+    let dir = export_dir.join(AUTO_SUB_DIR);
+    if let Err(e) = std::fs::create_dir_all(&dir) {
+        return Some(format!("auto .sub not saved ({e})"));
+    }
+    let path = dir.join(name);
+    match std::fs::write(&path, &bytes) {
+        Ok(()) => {
+            tracing::info!("Auto-exported {kind} .sub → {}", path.display());
+            Some(format!("{kind} → {}", path.display()))
+        }
+        Err(e) => Some(format!("auto .sub not saved ({e})")),
     }
 }
 
@@ -650,6 +686,33 @@ mod tests {
 
     /// A Fiat V1 remote whose key is known (shown in the UI) must land in `hitag2_keys.txt` without
     /// waiting for Push — same path RX / import / session restore use via `auto_bf_listed`.
+    #[test]
+    fn auto_export_sub_writes_protocol_serial_under_exports_auto() {
+        let dir = std::env::temp_dir().join(format!("kat_auto_sub_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let reg = ProtocolRegistry::new();
+        let text = "Filetype: Flipper SubGhz Key File\nVersion: 1\nFrequency: 433920000\n\
+                    Preset: FuriHalSubGhzPreset2FSKDev476Async\nProtocol: Kia V0\nBit: 61\n\
+                    Key: 0F 73 91 67 BD 75 B2 BD\n";
+        let key = crate::protocols::FlipperKey::parse(text).unwrap();
+        let c = flipper::capture_from_key(&key, &reg, 7).unwrap();
+        let note = auto_export_sub_locally(&c, &reg, &dir);
+        assert!(note.as_ref().is_some_and(|n| n.contains("key →")), "{note:?}");
+        let auto = dir.join(AUTO_SUB_DIR);
+        let entries: Vec<_> = std::fs::read_dir(&auto).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        assert_eq!(entries.len(), 1, "{entries:?}");
+        assert!(entries[0].ends_with("_key.sub"), "{entries:?}");
+        assert!(entries[0].contains("Kia_V0_"), "{entries:?}");
+        // Overwrite same remote.
+        let again = auto_export_sub_locally(&c, &reg, &dir);
+        assert!(again.is_some());
+        assert_eq!(std::fs::read_dir(&auto).unwrap().count(), 1);
+        let unknown = Capture::from_pairs(9, 433_920_000, Vec::new());
+        assert!(auto_export_sub_locally(&unknown, &reg, &dir).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn persist_crypto_keys_writes_hitag2_keystore_from_shown_key() {
         use crate::protocols::hitag2_hell as hell;
