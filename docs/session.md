@@ -99,10 +99,10 @@ import prompt is skipped.
 ### `max_captures`
 
 The saved session keeps the **newest** `max_captures` captures of the list (config `[general]`,
-default 100, `0` = no limit). The list in memory is not trimmed. When it grows past the limit the
-status bar says so once ("The saved session keeps the newest 100 captures …"), so you can export
-older captures you want to keep. A session file with more captures than the current limit restores
-its newest `max_captures`, and the status line then says so.
+default **0** = no limit). The list in memory is not trimmed. When a positive limit is set and the
+list grows past it, the status bar says so once so you can export older captures you want to keep.
+**Restore always loads every capture in `session.json`** — `max_captures` does not truncate load.
+Stock defaults `100` (upstream) and `50` in an old `config.ini` are rewritten to `0` on startup.
 
 ### `:clear`
 
