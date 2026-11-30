@@ -113,13 +113,13 @@ impl App {
         }
     }
 
-    /// Restore prompt contents, while the prompt is pending.
+    /// Restore prompt contents, while the prompt is pending (legacy UI; startup auto-restores all).
     pub fn session_restore_prompt(&self) -> Option<RestorePrompt> {
         let s = self.session.pending_restore.as_ref()?;
         let total = s.captures.len();
-        let max = self.storage.config.max_captures;
         Some(RestorePrompt {
-            count: if max == 0 { total } else { total.min(max) },
+            // Always restore every capture in the file — do not apply max_captures on load.
+            count: total,
             total,
             saved_at: s.saved_at,
         })
@@ -210,11 +210,11 @@ impl App {
     }
 
     /// Apply the pending saved session (startup auto-restore, or leftover `y` on the old prompt).
+    /// Always restores every capture in the file (`max_captures` is save-only, never a load cap).
     pub fn restore_session(&mut self) {
         if let Some(s) = self.session.pending_restore.take() {
             let (total, skipped) = (s.captures.len(), s.skipped);
-            let max = self.storage.config.max_captures;
-            let added = session::restore_into(&mut self.captures, &mut self.next_capture_id, s, max);
+            let added = session::restore_into(&mut self.captures, &mut self.next_capture_id, s, 0);
             // Persist known keys + autobf for restored undecrypted PSA / HiTag2 / KeeLoq.
             let ids: Vec<u32> = self.captures.iter().map(|c| c.id).collect();
             self.auto_bf_listed(ids);
@@ -228,9 +228,7 @@ impl App {
             }
             let shown = self.visible_captures().len();
             let mut msg = format!("Restored {added} capture{} from the last session", plural(added));
-            if added < total {
-                msg.push_str(&format!(" (newest {} of {}: max_captures)", added, total));
-            }
+            debug_assert_eq!(added, total);
             if shown < added && !self.storage.config.show_unknown_signals {
                 msg.push_str(&format!(" · {shown} shown (Unknown hidden, U to show)"));
             }
