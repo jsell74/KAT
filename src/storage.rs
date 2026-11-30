@@ -167,7 +167,15 @@ impl Config {
             .text("general", "import_directory")
             .map(|s| expand_tilde(&s))
             .unwrap_or(defaults.import_directory);
-        let max_captures = r.uint("general", "max_captures", defaults.max_captures as u64) as usize;
+        // Stock KAT used 100 (some forks briefly 50). Prefs want uncapped session; rewrite those
+        // legacy defaults to 0 so an old config.ini does not silently drop captures on save/restore.
+        let mut max_captures = r.uint("general", "max_captures", defaults.max_captures as u64) as usize;
+        if matches!(max_captures, 50 | 100) {
+            r.warn(format!(
+                "max_captures = {max_captures} was a stock default; using 0 (keep every capture in the session)"
+            ));
+            max_captures = 0;
+        }
         // `research_mode` is the old name of `show_unknown_signals`, read when the new key is absent.
         let legacy_unknown = r.bool("general", "research_mode", defaults.show_unknown_signals);
         let show_unknown_signals = r.bool("general", "show_unknown_signals", legacy_unknown);
@@ -895,6 +903,12 @@ impl Storage {
             usable_dir("export_directory", config.export_directory, defaults.export_directory, &mut warnings);
         config.import_directory =
             usable_dir("import_directory", config.import_directory, defaults.import_directory, &mut warnings);
+        // Persist max_captures migration (50|100 → 0) so the next save/restore stays uncapped.
+        if warnings.iter().any(|w| w.contains("max_captures =") && w.contains("stock default")) {
+            if let Err(e) = config.save_to_ini(&config_path) {
+                tracing::warn!("Could not rewrite config.ini after max_captures migration: {e}");
+            }
+        }
         for w in &warnings {
             tracing::warn!("{w}");
         }
@@ -1004,8 +1018,9 @@ mod config_warning_tests {
     /// of `show_unknown_signals`, still works and gives way to the new key.
     #[test]
     fn unknown_signals_and_duplicates_switches() {
-        let (cfg, warnings) = parse("[general]\nmax_captures = 100\n");
+        let (cfg, warnings) = parse("[general]\nmax_captures = 42\n");
         assert_eq!((cfg.show_unknown_signals, cfg.ignore_duplicates), (false, false));
+        assert_eq!(cfg.max_captures, 42);
         assert!(warnings.is_empty(), "{warnings:?}");
         let (cfg, warnings) = parse("[general]\nshow_unknown_signals = true\nignore_duplicates = yes\n");
         assert_eq!((cfg.show_unknown_signals, cfg.ignore_duplicates), (true, true));
@@ -1014,6 +1029,25 @@ mod config_warning_tests {
         assert!(!cfg.show_unknown_signals && warnings.is_empty(), "{warnings:?}");
         let (cfg, _) = parse("[general]\nresearch_mode = false\nshow_unknown_signals = true\n");
         assert!(cfg.show_unknown_signals, "the new key wins");
+    }
+
+    /// Stock defaults 50 / 100 are rewritten to 0 (uncapped session).
+    #[test]
+    fn legacy_max_captures_defaults_become_uncapped() {
+        for legacy in [50usize, 100] {
+            let (cfg, warnings) = parse(&format!("[general]\nmax_captures = {legacy}\n"));
+            assert_eq!(cfg.max_captures, 0, "legacy {legacy}");
+            assert!(
+                warnings.iter().any(|w| w.contains("stock default") && w.contains(&legacy.to_string())),
+                "{legacy}: {warnings:?}"
+            );
+        }
+        let (cfg, warnings) = parse("[general]\nmax_captures = 0\n");
+        assert_eq!(cfg.max_captures, 0);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let (cfg, warnings) = parse("[general]\nmax_captures = 200\n");
+        assert_eq!(cfg.max_captures, 200, "intentional non-legacy values stay");
+        assert!(warnings.is_empty(), "{warnings:?}");
     }
 
     /// `device` names the kinds of radio KAT uses (all by default), `tx_radio` the one that
@@ -1111,7 +1145,7 @@ mod config_warning_tests {
     /// `autobf` is on unless the config says otherwise.
     #[test]
     fn autobf_switch() {
-        let (cfg, warnings) = parse("[general]\nmax_captures = 100\n");
+        let (cfg, warnings) = parse("[general]\nmax_captures = 42\n");
         assert!(cfg.autobf && warnings.is_empty(), "{warnings:?}");
         let (cfg, warnings) = parse("[general]\nautobf = false\n");
         assert!(!cfg.autobf && warnings.is_empty(), "{warnings:?}");
@@ -1120,7 +1154,7 @@ mod config_warning_tests {
     /// `key_search_device` selects GPU (default) or CPU for KeeLoq / HiTag2 recovery.
     #[test]
     fn key_search_device_gpu_or_cpu() {
-        let (cfg, warnings) = parse("[general]\nmax_captures = 100\n");
+        let (cfg, warnings) = parse("[general]\nmax_captures = 42\n");
         assert!(cfg.key_search_gpu && warnings.is_empty(), "{warnings:?}");
         let (cfg, warnings) = parse("[general]\nkey_search_device = cpu\n");
         assert!(!cfg.key_search_gpu && warnings.is_empty(), "{warnings:?}");
