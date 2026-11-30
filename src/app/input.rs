@@ -373,11 +373,11 @@ fn filename_char(c: char) -> Option<char> {
     }
 }
 
-/// A `:load` argument as a path: surrounding quotes removed (`:load "My File.sub"`), `~` and `~/…`
-/// expanded, then found like `:iq` finds its file: as given (relative to the working directory),
-/// else in each of `dirs` (the import and export folders); folders too. Not found: the expanded
-/// path, for the error message.
-fn resolve_user_path(arg: &str, home: Option<&Path>, dirs: &[&Path]) -> PathBuf {
+/// A `:load` / `:import` argument as a path: surrounding quotes removed (`:load "My File.sub"`),
+/// `~` and `~/…` expanded, then found like `:iq` finds its file: as given (relative to the working
+/// directory), else in each of `dirs` (e.g. `exports/auto`, export, import); folders too. Not found:
+/// the expanded path, for the error message.
+pub(super) fn resolve_user_path(arg: &str, home: Option<&Path>, dirs: &[&Path]) -> PathBuf {
     let arg = arg.trim();
     let unquoted = ['"', '\'']
         .iter()
@@ -1389,6 +1389,29 @@ mod tests {
         let absolute = import.join("My Fob.sub");
         assert_eq!(resolve(&absolute.to_string_lossy()), absolute);
         assert_eq!(resolve("nothing.sub"), PathBuf::from("nothing.sub"), "not found: as typed");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// `:import` looks in `exports/auto` before the export and import folders.
+    #[test]
+    fn import_paths_prefer_exports_auto() {
+        let base = std::env::temp_dir().join(format!("kat_input_import_{}", std::process::id()));
+        let (home, auto, export, import) = (
+            base.join("home"),
+            base.join("export/auto"),
+            base.join("export"),
+            base.join("import"),
+        );
+        for d in [&home, &auto, &export, &import] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        std::fs::write(auto.join("Fiat_V1_3B89152C_key.sub"), "x").unwrap();
+        std::fs::write(export.join("same_name.sub"), "export").unwrap();
+        std::fs::write(auto.join("same_name.sub"), "auto").unwrap();
+        let dirs = [auto.as_path(), export.as_path(), import.as_path()];
+        let resolve = |arg: &str| resolve_user_path(arg, Some(&home), &dirs);
+        assert_eq!(resolve("Fiat_V1_3B89152C_key.sub"), auto.join("Fiat_V1_3B89152C_key.sub"));
+        assert_eq!(resolve("same_name.sub"), auto.join("same_name.sub"), "auto wins over export");
         let _ = std::fs::remove_dir_all(&base);
     }
 }
