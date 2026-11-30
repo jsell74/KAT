@@ -970,6 +970,8 @@ impl App {
                     self.load_path(rest)?;
                 }
             }
+            // Reload Flipper `.sub` (with Hitag2 Key when present) from exports/auto or a path.
+            "import" | "imp" => self.import_command(rest)?,
             "new" => self.new_remote_command(&args),
             "delete" | "del" => {
                 // An ID list like :replay's; `all` asks first (app/input.rs).
@@ -2136,10 +2138,102 @@ impl App {
 
     /// Open the :load file browser starting at the config import directory.
     pub fn open_load_browser(&mut self) -> Result<()> {
-        self.load_browser_cwd = self.storage.import_dir().clone();
+        self.open_load_browser_at(self.storage.import_dir().clone())
+    }
+
+    /// Open the file browser at `dir` (used by `:load` and `:import browse`).
+    pub fn open_load_browser_at(&mut self, dir: PathBuf) -> Result<()> {
+        self.load_browser_cwd = dir;
         self.load_browser_selected = 0;
         self.refresh_load_browser_entries()?;
         self.input_mode = InputMode::LoadFileBrowser;
+        Ok(())
+    }
+
+    /// `{export_directory}/auto` — where auto-exported Flipper `.sub` files land.
+    pub fn auto_export_dir(&self) -> PathBuf {
+        self.storage.export_dir().join(key_files::AUTO_SUB_DIR)
+    }
+
+    /// `:import [file|dir|browse|auto]`: load Flipper `.sub` (key or RAW) / `.fob` into the list.
+    /// No args / `auto` → every file under `exports/auto/` (create if needed; Hitag2 Key kept).
+    /// `browse` → file browser there. A file imports that file; a directory imports all `.sub`/`.fob`
+    /// under it (recursive). Paths resolve against `exports/auto`, the export folder, then import.
+    pub fn import_command(&mut self, rest: &str) -> Result<()> {
+        let rest = rest.trim();
+        if rest.is_empty() || rest.eq_ignore_ascii_case("auto") {
+            return self.import_auto_exports();
+        }
+        if rest.eq_ignore_ascii_case("browse") {
+            let Some(dir) = self.ensure_auto_export_dir() else {
+                return Ok(());
+            };
+            return self.open_load_browser_at(dir);
+        }
+        self.import_path(&self.resolve_import_arg(rest))
+    }
+
+    fn ensure_auto_export_dir(&mut self) -> Option<PathBuf> {
+        let dir = self.auto_export_dir();
+        if let Err(e) = std::fs::create_dir_all(&dir) {
+            self.last_error = Some(format!("Cannot create {}: {e}", dir.display()));
+            return None;
+        }
+        Some(dir)
+    }
+
+    /// Import every `.sub`/`.fob` under `exports/auto/`; if none, open the browser there.
+    pub fn import_auto_exports(&mut self) -> Result<()> {
+        let Some(dir) = self.ensure_auto_export_dir() else {
+            return Ok(());
+        };
+        let paths = crate::export::scan_import_files_recursive(&dir);
+        if paths.is_empty() {
+            self.status_message = Some(format!(
+                "No .sub/.fob in {} — pick a file or folder",
+                dir.display()
+            ));
+            return self.open_load_browser_at(dir);
+        }
+        self.pending_fob_files = paths;
+        self.import_fob_files()
+    }
+
+    /// `:import`'s argument as a path (home / `exports/auto` / export / import).
+    pub(super) fn resolve_import_arg(&self, arg: &str) -> PathBuf {
+        let auto = self.auto_export_dir();
+        let (import, export) = (self.storage.import_dir(), self.storage.export_dir());
+        input::resolve_user_path(
+            arg,
+            dirs::home_dir().as_deref(),
+            &[auto.as_path(), export.as_path(), import.as_path()],
+        )
+    }
+
+    /// Import one file, or every `.sub`/`.fob` under a directory (recursive).
+    pub fn import_path(&mut self, path: &std::path::Path) -> Result<()> {
+        if path.is_dir() {
+            let paths = crate::export::scan_import_files_recursive(path);
+            if paths.is_empty() {
+                self.status_message = Some(format!(
+                    "No .sub/.fob in {} — browse",
+                    path.display()
+                ));
+                return self.open_load_browser_at(path.to_path_buf());
+            }
+            self.pending_fob_files = paths;
+            self.import_fob_files()?;
+        } else if !path.exists() {
+            self.last_error = Some(format!(
+                "No such file or folder: {} (looked in exports/auto, export and import)",
+                path.display()
+            ));
+        } else if crate::radio::iq_file::is_iq_path(path) {
+            self.start_iq_file(path.to_path_buf(), None, None);
+        } else {
+            self.pending_fob_files = vec![path.to_path_buf()];
+            self.import_fob_files()?;
+        }
         Ok(())
     }
 
