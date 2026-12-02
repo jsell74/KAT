@@ -11,13 +11,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-<<<<<<< HEAD
-      - uses: actions/checkout@v7
-        with:
-          submodules: true   # IMPORTS: the recording library (KAT-Recordings), which the tests decode
-=======
       - uses: actions/checkout@v4
->>>>>>> d73544e (Keep fork workflow files unchanged for OAuth push)
 
       - name: Install native libraries
         run: |
@@ -49,13 +43,7 @@ jobs:
       run:
         shell: msys2 {0}
     steps:
-<<<<<<< HEAD
-      - uses: actions/checkout@v7
-        with:
-          submodules: true   # IMPORTS: the recording library (KAT-Recordings), which the tests decode
-=======
       - uses: actions/checkout@v4
->>>>>>> d73544e (Keep fork workflow files unchanged for OAuth push)
 
       - name: Install MSYS2 with Rust, libusb and the HackRF library
         uses: msys2/setup-msys2@v2
