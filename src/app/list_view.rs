@@ -456,21 +456,18 @@ impl App {
         self.set_show_unknown(!self.storage.config.show_unknown_signals);
     }
 
-    /// Set `show_unknown_signals`, persist it, and keep the selection on a shown capture.
-    /// Does **not** change `ignore_duplicates` (use `:duplicates` / [`Self::set_ignore_duplicates`]).
+    /// Set `show_unknown_signals` for this session (`:unknown`). Showing Unknown is not written
+    /// to config.ini — every startup hides Unknown again.
     pub fn set_show_unknown(&mut self, show: bool) {
         self.storage.config.show_unknown_signals = show;
-        match self.storage.save_config() {
-            Ok(()) => {
-                self.status_message = Some(if show {
-                    "Unknown shown (U / :unknown · saved in config.ini)".to_string()
-                } else {
-                    "Unknown hidden (U / :unknown · saved in config.ini)".to_string()
-                });
-            }
-            Err(e) => {
-                self.last_error =
-                    Some(format!("Unknown filter set, but config.ini could not be saved: {e}"));
+        if show {
+            self.status_message = Some("Unknown shown (:unknown · this session only)".to_string());
+        } else {
+            match self.storage.save_config() {
+                Ok(()) => self.status_message = Some("Unknown hidden".to_string()),
+                Err(e) => {
+                    self.last_error = Some(format!("Unknown hidden, but config.ini could not be saved: {e}"));
+                }
             }
         }
         self.keep_selection_shown();
@@ -487,9 +484,9 @@ impl App {
         match self.storage.save_config() {
             Ok(()) => {
                 self.status_message = Some(if ignore {
-                    "Duplicates by serial hidden (:duplicates off · saved in config.ini)".to_string()
+                    "Duplicates by serial hidden (U / :duplicates off · saved in config.ini)".to_string()
                 } else {
-                    "Duplicates by serial shown (:duplicates on · saved in config.ini)".to_string()
+                    "Duplicates by serial shown (U / :duplicates on · saved in config.ini)".to_string()
                 });
             }
             Err(e) => {
