@@ -1,8 +1,18 @@
+fn git_executable() -> std::path::PathBuf {
+    if cfg!(windows) {
+        let win = std::path::Path::new(r"C:\Program Files\Git\bin\git.exe");
+        if win.is_file() {
+            return win.to_path_buf();
+        }
+    }
+    std::path::PathBuf::from("git")
+}
+
 fn maybe_init_imports_on_ci() {
     if std::env::var("GITHUB_ACTIONS").as_deref() != Ok("true") {
         return;
     }
-  let imports = std::path::Path::new("IMPORTS");
+    let imports = std::path::Path::new("IMPORTS");
     let empty = imports
         .read_dir()
         .ok()
@@ -11,10 +21,11 @@ fn maybe_init_imports_on_ci() {
         return;
     }
     eprintln!("cargo:warning=IMPORTS empty on CI — initializing KAT-Recordings submodule");
-    let status = std::process::Command::new("git")
+    let git = git_executable();
+    let status = std::process::Command::new(&git)
         .args(["submodule", "update", "--init", "--depth", "1", "IMPORTS"])
         .status()
-        .expect("run git submodule update");
+        .unwrap_or_else(|e| panic!("run {} submodule update: {e}", git.display()));
     if !status.success() {
         panic!("git submodule update --init IMPORTS failed (exit {status})");
     }
