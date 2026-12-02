@@ -916,18 +916,17 @@ impl App {
             // What the list shows, and in which order (app/list_view.rs)
             "filter" => self.filter_command(rest),
             "sort" => self.sort_command(&args),
-            // U / :unknown — only Unknown (`show_unknown_signals`).
+            // :unknown — optional; fork keeps Unknown hidden by default at every start.
             "unknown" => match args.first().map(|a| a.to_ascii_lowercase()).as_deref() {
                 None => self.toggle_show_unknown(),
                 Some("on" | "1" | "true" | "yes" | "show") => self.set_show_unknown(true),
                 Some("off" | "0" | "false" | "no" | "hide") => self.set_show_unknown(false),
                 Some(_) => {
-                    self.last_error = Some(
-                        "Usage: :unknown [on|off] (U; show_unknown_signals in config.ini)".to_string(),
-                    );
+                    self.last_error =
+                        Some("Usage: :unknown [on|off] (this session; restarts with Unknown hidden)".to_string());
                 }
             },
-            // :duplicates — only serial duplicates (`ignore_duplicates`).
+            // U / :duplicates — duplicate presses by serial (`ignore_duplicates`).
             "duplicates" | "dups" | "dup" => match args.first().map(|a| a.to_ascii_lowercase()).as_deref()
             {
                 None => self.toggle_ignore_duplicates(),
@@ -937,7 +936,7 @@ impl App {
                 Some("off" | "0" | "false" | "no" | "hide") => self.set_ignore_duplicates(true),
                 Some(_) => {
                     self.last_error = Some(
-                        "Usage: :duplicates [on|off] (ignore_duplicates in config.ini)".to_string(),
+                        "Usage: :duplicates [on|off] (U; ignore_duplicates in config.ini)".to_string(),
                     );
                 }
             },

@@ -181,7 +181,15 @@ impl Config {
         }
         // `research_mode` is the old name of `show_unknown_signals`, read when the new key is absent.
         let legacy_unknown = r.bool("general", "research_mode", defaults.show_unknown_signals);
-        let show_unknown_signals = r.bool("general", "show_unknown_signals", legacy_unknown);
+        let mut show_unknown_signals = r.bool("general", "show_unknown_signals", legacy_unknown);
+        // Fork: Unknown stays out of the list at startup (stock upstream used true / research_mode).
+        if show_unknown_signals {
+            r.warn(
+                "show_unknown_signals = true ignored; using false (Unknown hidden by default at startup)"
+                    .to_string(),
+            );
+            show_unknown_signals = false;
+        }
         let ignore_duplicates = r.bool("general", "ignore_duplicates", defaults.ignore_duplicates);
         let autobf = r.bool("general", "autobf", defaults.autobf);
         let update_check = r.bool("general", "update_check", defaults.update_check);
@@ -920,9 +928,13 @@ impl Storage {
         config.import_directory =
             usable_dir("import_directory", config.import_directory, defaults.import_directory, &mut warnings);
         // Persist max_captures migration (50|100 → 0) so the next save/restore stays uncapped.
-        if warnings.iter().any(|w| w.contains("max_captures =") && w.contains("stock default")) {
+        let rewrite = warnings.iter().any(|w| {
+            (w.contains("max_captures =") && w.contains("stock default"))
+                || w.contains("show_unknown_signals = true ignored")
+        });
+        if rewrite {
             if let Err(e) = config.save_to_ini(&config_path) {
-                tracing::warn!("Could not rewrite config.ini after max_captures migration: {e}");
+                tracing::warn!("Could not rewrite config.ini after config migration: {e}");
             }
         }
         for w in &warnings {
@@ -1039,12 +1051,13 @@ mod config_warning_tests {
         assert_eq!(cfg.max_captures, 42);
         assert!(warnings.is_empty(), "{warnings:?}");
         let (cfg, warnings) = parse("[general]\nshow_unknown_signals = true\nignore_duplicates = yes\n");
-        assert_eq!((cfg.show_unknown_signals, cfg.ignore_duplicates), (true, true));
-        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!((cfg.show_unknown_signals, cfg.ignore_duplicates), (false, true));
+        assert!(warnings.iter().any(|w| w.contains("show_unknown_signals = true ignored")), "{warnings:?}");
         let (cfg, warnings) = parse("[general]\nresearch_mode = false\n");
         assert!(!cfg.show_unknown_signals && warnings.is_empty(), "{warnings:?}");
-        let (cfg, _) = parse("[general]\nresearch_mode = false\nshow_unknown_signals = true\n");
-        assert!(cfg.show_unknown_signals, "the new key wins");
+        let (cfg, warnings) = parse("[general]\nresearch_mode = false\nshow_unknown_signals = true\n");
+        assert!(!cfg.show_unknown_signals, "startup always hides Unknown");
+        assert!(warnings.iter().any(|w| w.contains("show_unknown_signals = true ignored")), "{warnings:?}");
     }
 
 <<<<<<< HEAD
