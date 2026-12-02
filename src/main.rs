@@ -626,8 +626,8 @@ fn run_app<B: ratatui::backend::Backend>(terminal: &mut Terminal<B>, app: &mut A
                                 report!(app, app.delete_selected_capture());
                             }
                             KeyCode::Char('u') => app.undo_delete(),
-                            // Show or hide Unknown only (config `show_unknown_signals`).
-                            KeyCode::Char('U') => app.toggle_show_unknown(),
+                            // Show or hide duplicate presses by serial (`ignore_duplicates`).
+                            KeyCode::Char('U') => app.toggle_ignore_duplicates(),
                             // Auto decrypt / key search (`autobf` in config.ini).
                             KeyCode::Char('B') => app.toggle_autobf(),
                             // What the selected capture is: the Analyze report.
