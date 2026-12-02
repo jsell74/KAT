@@ -230,7 +230,7 @@ impl App {
             let mut msg = format!("Restored {added} capture{} from the last session", plural(added));
             debug_assert_eq!(added, total);
             if shown < added && !self.storage.config.show_unknown_signals {
-                msg.push_str(&format!(" · {shown} shown (Unknown hidden, U to show)"));
+                msg.push_str(&format!(" · {shown} shown (Unknown hidden, :unknown on)"));
             }
             if skipped > 0 {
                 msg.push_str(&format!("; {} unreadable skipped (copy in session.json.bak)", skipped));
