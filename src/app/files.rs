@@ -498,7 +498,8 @@ mod tests {
             assert!(n <= KEEP_PER_SERIAL, "serial {s:08X}: {n}");
         }
         assert!(caps.iter().all(|c| c.protocol.is_some()), "no Unknown capture of the whole file");
-        assert_eq!(caps.iter().map(|c| c.id).collect::<Vec<_>>(), (1..=15).collect::<Vec<_>>());
+        assert_eq!(caps.len(), serials.len() * KEEP_PER_SERIAL as usize);
+        assert_eq!(caps.iter().map(|c| c.id).collect::<Vec<_>>(), (14..=15).collect::<Vec<_>>());
         assert_eq!(caps[0].source_file.as_deref(), Some("kia-hyundai/kia3_5cl_5op_5tr.sub"));
         let _ = std::fs::remove_dir_all(&dir);
     }
