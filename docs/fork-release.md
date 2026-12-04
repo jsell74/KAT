@@ -11,4 +11,4 @@ Il job **Upload to the release** usa `gh release upload "$TAG" …`. Se la relea
    - pubblicazione release → workflow `Release binaries` su evento `release` (consigliato), oppure
    - `gh workflow run release.yml -R jsell74/KAT --ref <branch|tag> -f tag=kat-mods-vX.Y.Z-<sha>`
 
-Mac aarch64: build locale + `codesign --force --sign -`; opzionale tar in upload release. Rimuovere il job `aarch64-macos` da `release.yml` richiede scope OAuth `workflow` sul push.
+Mac aarch64: **nessun job CI** in `Release binaries` (evita runner macOS in coda/cancelled). Build locale + `codesign --force --sign -`, poi tar `.sha256` su `gh release upload` insieme agli asset Win/Linux.
