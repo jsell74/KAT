@@ -1063,7 +1063,7 @@ mod config_warning_tests {
     /// The check for a newer KAT at start is on unless config.ini turns it off.
     #[test]
     fn update_check_switch() {
-        let (cfg, warnings) = parse("[general]\nmax_captures = 100\n");
+        let (cfg, warnings) = parse("[general]\nmax_captures = 42\n");
         assert!(cfg.update_check && warnings.is_empty(), "{warnings:?}");
         let (cfg, warnings) = parse("[general]\nupdate_check = off\n");
         assert!(!cfg.update_check && warnings.is_empty(), "{warnings:?}");
