@@ -1060,7 +1060,6 @@ mod config_warning_tests {
         assert!(warnings.iter().any(|w| w.contains("show_unknown_signals = true ignored")), "{warnings:?}");
     }
 
-<<<<<<< HEAD
     /// The check for a newer KAT at start is on unless config.ini turns it off.
     #[test]
     fn update_check_switch() {
@@ -1070,7 +1069,8 @@ mod config_warning_tests {
         assert!(!cfg.update_check && warnings.is_empty(), "{warnings:?}");
         let (cfg, warnings) = parse("[general]\nupdate_check = sometimes\n");
         assert!(cfg.update_check && warnings.len() == 1, "{warnings:?}");
-=======
+    }
+
     /// Stock defaults 50 / 100 are rewritten to 0 (uncapped session).
     #[test]
     fn legacy_max_captures_defaults_become_uncapped() {
@@ -1088,7 +1088,6 @@ mod config_warning_tests {
         let (cfg, warnings) = parse("[general]\nmax_captures = 200\n");
         assert_eq!(cfg.max_captures, 200, "intentional non-legacy values stay");
         assert!(warnings.is_empty(), "{warnings:?}");
->>>>>>> 2fe9137 (Uncap session restore: ignore max_captures on load)
     }
 
     /// `device` names the kinds of radio KAT uses (all by default), `tx_radio` the one that
