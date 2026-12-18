@@ -275,7 +275,7 @@ impl App {
         let Ok(f1) = frame_of(capture) else {
             return false;
         };
-        partner_of(&self.captures, capture, &f1).is_some()
+        partner_of(&self.captures, capture.id, &f1).is_some()
     }
 
     /// Hold a `PSA [unchecked]` frame for its key search; a copy of one already held is dropped.
